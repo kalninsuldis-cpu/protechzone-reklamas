@@ -34,16 +34,35 @@ async function imageDataUrl(prod) {
     const b = fs.readFileSync(process.env.LOCAL_IMAGE);
     return 'data:image/' + path.extname(process.env.LOCAL_IMAGE).slice(1) + ';base64,' + b.toString('base64');
   }
-  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 protechzone-reklamas' } });
-  if (!r.ok) throw new Error('Bilde nav pieejama: ' + url + ' (' + r.status + ')');
-  const ct = r.headers.get('content-type') || 'image/jpeg';
-  return `data:${ct};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`;
+  // 1) parasts pieprasījums ar pārlūka galvenēm
+  try {
+    const r = await fetch(url, { headers: {
+      'User-Agent': UA, 'Accept': 'image/avif,image/webp,image/png,image/*;q=0.8,*/*;q=0.5',
+      'Referer': prod.url, 'Accept-Language': 'lv,en;q=0.8' } });
+    const ct = r.headers.get('content-type') || '';
+    const buf = Buffer.from(await r.arrayBuffer());
+    console.log('fetch', r.status, ct, buf.length);
+    if (r.ok && ct.startsWith('image/') && buf.length > 2000) return `data:${ct};base64,${buf.toString('base64')}`;
+  } catch (e) { console.log('fetch kļūda', e.message); }
+  // 2) rezerves variants: īsts Chromium atver preces lapu un tad bildi
+  const ctx = await browser.newContext({ userAgent: UA });
+  const pg = await ctx.newPage();
+  await pg.goto(prod.url, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => console.log('lapa', e.message));
+  const resp = await pg.goto(url, { timeout: 60000 });
+  const ct = (resp && resp.headers()['content-type']) || '';
+  const buf = resp ? await resp.body() : Buffer.alloc(0);
+  console.log('chromium', resp && resp.status(), ct, buf.length);
+  await ctx.close();
+  if (!ct.startsWith('image/') || buf.length < 2000) throw new Error('Neizdevās lejupielādēt preces bildi: ' + url);
+  return `data:${ct};base64,${buf.toString('base64')}`;
 }
 
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const browser = await chromium.launch();
+const imgData = await imageDataUrl(p);
 const page = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
 await page.goto('file://' + path.resolve('template.html'));
-await page.evaluate(async ([a, img]) => window.renderAd(a, img), [p, await imageDataUrl(p)]);
+await page.evaluate(async ([a, img]) => window.renderAd(a, img), [p, imgData]);
 await page.waitForTimeout(500);
 
 fs.mkdirSync('ads', { recursive: true });
