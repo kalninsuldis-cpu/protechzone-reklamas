@@ -21,7 +21,31 @@ const products = JSON.parse(fs.readFileSync('products.json', 'utf8'));
 const dayIndex = Math.round((Date.parse(date) - Date.parse(START)) / 864e5);
 const p = products[((dayIndex % products.length) + products.length) % products.length];
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Kešatmiņa: katras preces bildi lejupielādē tikai vienreiz un glabā cache/.
 async function imageDataUrl(prod) {
+  fs.mkdirSync('cache', { recursive: true });
+  const hit = fs.readdirSync('cache').find(f => f.startsWith(prod.id + '.'));
+  if (hit) {
+    const ext = path.extname(hit).slice(1);
+    const ct = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    return `data:${ct};base64,${fs.readFileSync('cache/' + hit).toString('base64')}`;
+  }
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const data = await downloadImage(prod);
+      const [, ct, b64] = data.match(/^data:([^;]+);base64,(.*)$/);
+      const ext = ct.includes('png') ? 'png' : ct.includes('webp') ? 'webp' : 'jpg';
+      fs.writeFileSync(`cache/${prod.id}.${ext}`, Buffer.from(b64, 'base64'));
+      return data;
+    } catch (e) { lastErr = e; console.log('mēģinājums', attempt, e.message); await sleep(20000 * attempt); }
+  }
+  throw lastErr;
+}
+
+async function downloadImage(prod) {
   let url = prod.image;
   if (!url) {
     const html = await (await fetch(prod.url)).text();
@@ -74,7 +98,7 @@ async function renderTo(prod, file) {
 // Priekšskatījums: uzzīmē visas preces mapē previews/ (latest.json nemaina).
 if (process.env.PREVIEW_ALL) {
   for (const prod of products) {
-    try { await renderTo(prod, `previews/${prod.id}.jpg`); console.log('Priekšskatījums:', prod.id); }
+    try { await renderTo(prod, `previews/${prod.id}.jpg`); console.log('Priekšskatījums:', prod.id); await sleep(3000); }
     catch (e) { console.log('KĻŪDA', prod.id, e.message); }
   }
   await browser.close();
