@@ -26,11 +26,15 @@ jobs:
       - run: npm install --no-save playwright@1.48.2
       - run: npx playwright install --with-deps chromium
       - run: node render.mjs
+      - name: Priekšskatījumi (tikai pēc izmaiņām precēs vai dizainā)
+        if: github.event_name == 'push'
+        run: PREVIEW_ALL=1 node render.mjs
       - name: Saglabāt reklāmu
         run: |
           git config user.name "protechzone-reklamas"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add ads latest.json
+          [ -d previews ] && git add previews || true
           git commit -m "Reklāma $(jq -r .date latest.json)" || echo "Nav izmaiņu"
           git pull --rebase
           git push

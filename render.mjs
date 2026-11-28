@@ -59,15 +59,30 @@ async function imageDataUrl(prod) {
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const browser = await chromium.launch();
-const imgData = await imageDataUrl(p);
-const page = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
-await page.goto('file://' + path.resolve('template.html'));
-await page.evaluate(async ([a, img]) => window.renderAd(a, img), [p, imgData]);
-await page.waitForTimeout(500);
 
-fs.mkdirSync('ads', { recursive: true });
+async function renderTo(prod, file) {
+  const imgData = await imageDataUrl(prod);
+  const page = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
+  await page.goto('file://' + path.resolve('template.html'));
+  await page.evaluate(async ([a, img]) => window.renderAd(a, img), [prod, imgData]);
+  await page.waitForTimeout(500);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  await page.locator('#ad').screenshot({ path: file, type: 'jpeg', quality: 92 });
+  await page.close();
+}
+
+// Priekšskatījums: uzzīmē visas preces mapē previews/ (latest.json nemaina).
+if (process.env.PREVIEW_ALL) {
+  for (const prod of products) {
+    try { await renderTo(prod, `previews/${prod.id}.jpg`); console.log('Priekšskatījums:', prod.id); }
+    catch (e) { console.log('KĻŪDA', prod.id, e.message); }
+  }
+  await browser.close();
+  process.exit(0);
+}
+
 const file = `ads/${date}.jpg`;
-await page.locator('#ad').screenshot({ path: file, type: 'jpeg', quality: 92 });
+await renderTo(p, file);
 await browser.close();
 
 const latest = {
